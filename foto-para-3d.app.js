@@ -6,7 +6,8 @@ const S = {
   W: 0, H: 0, photo: null, lum: null, edgeW: null,
   raw: null, depth: null, mode: 'foto', pts: [], cache: {}, engine: '',
 };
-const ZSCALE = 3.8; // relevo visual máximo (unidades da cena), independente da unidade física
+const ZSCALE = 3.8;
+const M = { auto: false, cine: false, paused: false, t: 0, target: null }; // relevo visual máximo (unidades da cena), independente da unidade física
 
 /* ───────────── utilidades ───────────── */
 function status(msg, kind) {
@@ -249,7 +250,10 @@ const amb = new THREE.AmbientLight(0xffffff, 1.0); scene.add(amb);
 const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(-4, 6, 10); scene.add(sun);
 const group = new THREE.Group(); scene.add(group);
 const markers = new THREE.Group(); scene.add(markers);
-let mesh = null, points = null, geom = null, samp = null, pidx = null, Wu = 10, Hu = 10;
+let mesh = null, points = null, geom = null, samp = null, pidx = null, Wu = 10, Hu = 10, fullIdx = null;
+M.target = new THREE.Vector3();
+const backMat = new THREE.MeshBasicMaterial({ color: 0x9a9a9a });
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), backMat); backdrop.position.z = -0.35; scene.add(backdrop);
 const matMesh = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, side: THREE.DoubleSide });
 const matWire = new THREE.MeshBasicMaterial({ wireframe: true, vertexColors: true });
 const matPts = new THREE.PointsMaterial({ size: 0.05, vertexColors: true, sizeAttenuation: true });
@@ -271,10 +275,22 @@ function buildMesh() {
     const k = iy * (sx + 1) + ix, px = Math.round(ix / sx * (S.W - 1)), py = Math.round(iy / sy * (S.H - 1));
     pidx[k] = py * S.W + px; samp[k] = S.depth[pidx[k]];
   }
+  fullIdx = geom.index.array.slice();
   geom.setAttribute('color', new THREE.BufferAttribute(new Float32Array(n * 3), 3));
+  backdrop.scale.set(Hu * 2.6 * 2.4, Hu * 2.6, 1);
   mesh = new THREE.Mesh(geom, matMesh); points = new THREE.Points(geom, matPts);
   group.add(mesh, points);
-  applyExag(); applyLook(); applyColors();
+  applyCull(); applyExag(); applyLook(); applyColors();
+}
+// remove triângulos "esticados" entre objetos de profundidades muito diferentes; o buraco mostra o fundo desfocado
+function applyCull() {
+  if (!geom) return; const k = +$('fill').value, thr = 0.01 + (1 - k / 100) * 0.14;
+  const out = new Uint32Array(fullIdx.length); let n = 0;
+  for (let i = 0; i < fullIdx.length; i += 3) {
+    const a = samp[fullIdx[i]], b = samp[fullIdx[i + 1]], c = samp[fullIdx[i + 2]];
+    if (Math.max(a, b, c) - Math.min(a, b, c) <= thr) { out[n++] = fullIdx[i]; out[n++] = fullIdx[i + 1]; out[n++] = fullIdx[i + 2]; }
+  }
+  geom.setIndex(new THREE.BufferAttribute(out.slice(0, n), 1));
 }
 function applyExag() {
   if (!geom) return; const e = +$('exag').value; const pos = geom.attributes.position;
@@ -290,6 +306,14 @@ function applyColors() {
   if (matMesh.map) matMesh.map.dispose();
   const tx = new THREE.CanvasTexture(cv); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 8;
   matMesh.map = tx; matMesh.needsUpdate = true;
+  // fundo: foto esticada para 2,4:1, reduzida e borrada (cobre qualquer proporção de tela)
+  const bw = 120, bh = 50, bc = document.createElement('canvas'); bc.width = bw; bc.height = bh;
+  const bx = bc.getContext('2d'); bx.imageSmoothingQuality = 'high'; bx.drawImage(cv, 0, 0, bw, bh);
+  const bd = bx.getImageData(0, 0, bw, bh), ch = [0, 1, 2].map((c) => { const a = new Float32Array(bw * bh); for (let i = 0; i < a.length; i++) a[i] = bd.data[i * 4 + c]; return boxBlur(boxBlur(boxBlur(a, bw, bh, 5), bw, bh, 5), bw, bh, 5); });
+  for (let i = 0; i < bw * bh; i++) { bd.data[i * 4] = ch[0][i]; bd.data[i * 4 + 1] = ch[1][i]; bd.data[i * 4 + 2] = ch[2][i]; }
+  bx.putImageData(bd, 0, 0);
+  if (backMat.map) backMat.map.dispose();
+  backMat.map = new THREE.CanvasTexture(bc); backMat.map.colorSpace = THREE.SRGBColorSpace; backMat.map.magFilter = THREE.LinearFilter; backMat.needsUpdate = true;
 }
 function applyLook() {
   if (!mesh) return; const r = $('render').value;
@@ -297,9 +321,13 @@ function applyLook() {
   const l = +$('light').value; amb.intensity = 1.25 - l * 0.6; sun.intensity = l * 1.4;
   matPts.size = Math.max(0.02, Wu / +$('segs').value * 0.9);
 }
+function baseDist() {
+  const t = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const hFit = (Hu / 2) / t, wFit = (Wu / 2) / (t * camera.aspect);
+  return M.cine ? Math.min(hFit, wFit) * 0.9 : Math.max(hFit, wFit) * 1.22;
+}
 function fitCamera() {
-  const dist = (Hu / 2) / Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * 1.25;
-  camera.position.set(Wu * 0.22, -Hu * 0.12, dist); controls.target.set(0, 0, ZSCALE * 0.4); controls.update();
+  camera.position.set(Wu * 0.22 * (M.cine ? 0 : 1), -Hu * 0.12 * (M.cine ? 0 : 1), baseDist()); controls.target.set(0, 0, ZSCALE * 0.4); controls.update();
 }
 function updateMarkers() {
   markers.clear(); if (!S.depth) return;
@@ -309,7 +337,23 @@ function updateMarkers() {
     markers.add(m);
   });
 }
-(function loop() { requestAnimationFrame(loop); controls.update(); renderer.render(scene, camera); })();
+let lastT = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
+  if (M.auto && mesh) {
+    if (!M.paused) M.t += dt * +$('speed').value;
+    const a = +$('amp').value, t0 = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const pan = M.cine ? Math.max(0, Hu / 2 - baseDist() * t0) * 0.82 * Math.sin(M.t * 0.28) : 0; // panorâmica vertical quando a foto não cabe na tela
+    const tg = M.target.set(0, pan, ZSCALE * +$('exag').value * 0.35);
+    const az = a * 0.38 * Math.sin(M.t * 0.9), el = a * 0.16 * Math.sin(M.t * 0.6 + 1.2), dist = baseDist() * (1 - 0.04 * Math.sin(M.t * 0.45));
+    camera.position.set(tg.x + dist * Math.sin(az) * Math.cos(el), tg.y + dist * Math.sin(el), tg.z + dist * Math.cos(az) * Math.cos(el));
+    camera.lookAt(tg);
+  } else controls.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+window.__cam = camera;
 
 const ray = new THREE.Raycaster(), ndc = new THREE.Vector2();
 function pick3D(e) {
@@ -323,10 +367,11 @@ function pick3D(e) {
 let down = null;
 renderer.domElement.addEventListener('pointerdown', (e) => { down = [e.clientX, e.clientY]; });
 renderer.domElement.addEventListener('pointerup', (e) => {
+  if (M.cine) { down = null; return; }
   if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) { const p = pick3D(e); if (p) pickPixel(p); }
   down = null;
 });
-renderer.domElement.addEventListener('pointermove', (e) => { const p = S.depth && pick3D(e); p ? showTip(e, p) : (tip.style.display = 'none'); });
+renderer.domElement.addEventListener('pointermove', (e) => { if (M.cine) return; const p = S.depth && pick3D(e); p ? showTip(e, p) : (tip.style.display = 'none'); });
 renderer.domElement.addEventListener('pointerleave', () => (tip.style.display = 'none'));
 
 /* eventos da vista 2D */
@@ -391,6 +436,42 @@ $('segs').oninput = () => { $('segsV').textContent = $('segs').value; };
 $('light').oninput = applyLook; $('render').onchange = applyLook;
 document.querySelectorAll('[data-mode]').forEach((b) => (b.onclick = () => S.photo && setMode(b.dataset.mode)));
 $('btnCal').onclick = calibrate; $('btnClear').onclick = () => { S.pts = []; updateMeasure(); draw2D(); updateMarkers(); };
-$('btnCam').onclick = fitCamera;
+$('btnCam').onclick = () => { setAuto(false); fitCamera(); };
+$('fill').oninput = () => { applyCull(); };
+
+function setAuto(on) {
+  M.auto = on; M.paused = false; controls.enabled = !on; $('auto').checked = on;
+  if (!on) { fitCamera(); }
+}
+$('auto').onchange = () => setAuto($('auto').checked);
+let hideT = 0;
+function showBar() {
+  const p = $('pane3d'); p.classList.remove('idle'); clearTimeout(hideT);
+  if (M.cine) hideT = setTimeout(() => p.classList.add('idle'), 2600);
+}
+function enterCine() {
+  if (!S.depth) return status('Abra uma foto primeiro.', 'warn');
+  M.cine = true; $('pane3d').classList.add('cine'); document.body.classList.add('cine');
+  markers.visible = false; tip.style.display = 'none'; $('exagC').value = $('exag').value; $('fillC').value = $('fill').value; $('render').value = 'solido'; applyLook();
+  try { const r = $('pane3d').requestFullscreen && $('pane3d').requestFullscreen(); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+  setAuto(true); M.t = 0; resize(); showBar();
+}
+function exitCine() {
+  if (!M.cine) return; M.cine = false; $('pane3d').classList.remove('cine', 'idle'); document.body.classList.remove('cine');
+  markers.visible = true; clearTimeout(hideT);
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  setAuto(false); resize();
+}
+$('btnCine').onclick = enterCine; $('btnExit').onclick = exitCine;
+$('btnPause').onclick = () => { M.paused = !M.paused; $('btnPause').textContent = M.paused ? '▶ Retomar' : '⏸ Pausar'; };
+$('fillC').oninput = () => { $('fill').value = $('fillC').value; applyCull(); };
+$('exagC').oninput = () => { $('exag').value = $('exagC').value; $('exag').dispatchEvent(new Event('input')); };
+document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && M.cine) exitCine(); setTimeout(() => { resize(); if (!M.auto) fitCamera(); }, 60); });
+document.addEventListener('keydown', (e) => {
+  if (!M.cine) return;
+  if (e.key === 'Escape') exitCine();
+  else if (e.key === ' ') { e.preventDefault(); $('btnPause').click(); }
+});
+$('pane3d').addEventListener('pointermove', showBar);
 resize(); updateMeasure();
 window.__S = S; // depuração
