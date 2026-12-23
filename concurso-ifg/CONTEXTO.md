@@ -60,7 +60,7 @@ Use este arquivo para retomar o trabalho em outra sessão (local ou na nuvem): l
 
 ## 6. Pendências / próximos passos
 1. **Hoje (18/12/2026) até 17h:** prazo do pedido de isenção da taxa (CadÚnico / doador de medula).
-2. Ele decidir o **câmpus** (Anápolis, Formosa ou Quirinópolis) e fazer a inscrição até 14/01/2027.
+2. **Inscrição feita em 23/12/2026: código 427, câmpus Anápolis, turno da tarde** (comprovante enviado pelo usuário). Status na ocasião: **aguardando pagamento**. **Pendente: pagar a taxa de R$ 200,00 (PIX ou boleto) até 15/01/2027** — sem pagamento a inscrição não vale. Dissertativa em Anápolis; Didática e Projeto em Goiânia. Vaga: 1 de ampla concorrência.
 3. Fazer o **diagnóstico** (`01-diagnostico-prova.md`) no fim de semana e devolver respostas, horários e autoavaliação (ver seção "Como me devolver" do arquivo).
 4. Enviar **Lattes** (PDF ou link) para preencher a **Parte F** (auditoria Tabela 15).
 5. Depois da correção: montar o **percurso formativo** — ciclos de estudo em **áudio (roteiros de podcast por tema)** para legislação e conteúdo comum, prática de **escrita cronometrada** semanal (30 linhas), treino de **didática bilíngue 50/50**, preparação do **projeto de pesquisa/extensão** (relevância para o câmpus escolhido), estratégia de **títulos**, simulados.
